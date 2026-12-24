@@ -1,0 +1,41 @@
+name: Profile
+
+# Keeps profile/README.md the same as the README of the main repository, which is public, so nothing secret
+# is needed to read it. GitHub switches a schedule off after 60 days without activity in its repository. The
+# main repository checks for that on every push.
+on:
+  schedule:
+    - cron: "41 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: profile
+
+jobs:
+  copy:
+    name: Copy the README
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Fetch it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ github.repository_owner }}/${{ github.repository_owner }}
+        run: |
+          gh api "repos/$MAIN/contents/README.md?ref=trunk" -H "Accept: application/vnd.github.raw+json" > new.md
+          # A README that doesn't start with the drawing and end with the closed section is a bad fetch.
+          head -c 200 new.md | grep -q '^<a href="https://' || { echo "::error::that isn't the README"; exit 1; }
+          tail -n 1 new.md | grep -qx '</details>' || { echo "::error::the README is cut short"; exit 1; }
+          mv new.md profile/README.md
+
+      - name: Commit it, if it changed
+        run: |
+          if git diff --quiet; then echo "nothing new"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "Follow the main repository's README"
+          git push
